@@ -1,6 +1,7 @@
 import React from 'react';
 import { OrganNode, Currencies } from '../types';
 import { ORGAN_DEFINITIONS } from '../data/organData';
+import { hormoneCostToFinish, UpgradeCheck } from '../services/simulationEngine';
 import { AnatomicalOrganView } from './AnatomicalOrganView';
 import {
   X,
@@ -20,6 +21,12 @@ interface OrganInspectorModalProps {
   onInstantUpgrade: (id: string) => void;
   onRepair: (id: string) => void;
   onDelete: (id: string) => void;
+  /** Cost, oxygen need and block reason for the next level (engine-computed). */
+  upgrade: UpgradeCheck | null;
+  /** What this organ is doing for the body right now, in one line. */
+  roleSummary: string;
+  /** Oxygen it uses (or, for breathing organs, supplies). */
+  oxygenLine: string;
 }
 
 export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
@@ -31,6 +38,9 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
   onInstantUpgrade,
   onRepair,
   onDelete,
+  upgrade,
+  roleSummary,
+  oxygenLine,
 }) => {
   if (!organ) return null;
 
@@ -40,16 +50,9 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
   const isDestroyed = organ.status === 'DAMAGED_DESTROYED';
   const isNecrotic = organ.status === 'TOXIC_NECROSIS';
 
-  // Upgrade costs
-  const nextCostNutrients = Math.round(def.baseCost.nutrients * Math.pow(1.5, organ.level));
-  const nextCostOxygen = Math.round(def.baseCost.oxygen * Math.pow(1.5, organ.level));
-  const canAffordUpgrade =
-    currencies.nutrients >= nextCostNutrients && currencies.oxygen >= nextCostOxygen;
-
-  const canAffordRepair =
-    currencies.nutrients >= organ.repairCost.nutrients && currencies.oxygen >= organ.repairCost.oxygen;
-
-  const isBrainCapped = organ.type !== 'BRAIN_CNS' && organ.level >= brainLevel + 1;
+  const canUpgrade = !!upgrade && upgrade.blocked === null;
+  const canAffordRepair = currencies.nutrients >= organ.repairCost.nutrients;
+  void brainLevel;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs select-none">
@@ -93,10 +96,10 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
             <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2">
               <div className="flex items-center space-x-2 font-bold text-sm">
                 <AlertTriangle className="w-4 h-4 text-rose-600" />
-                <span>ORGAN OFFLINE DUE TO WASTE ACCUMULATION</span>
+                <span>ORGAN DESTROYED — OUTPUT OFFLINE</span>
               </div>
               <p className="text-xs text-rose-700 leading-relaxed font-game">
-                Excess metabolic waste stopped organ functioning. Output is offline until repaired.
+                This organ was destroyed and has stopped functioning. Repair it to bring output back online.
               </p>
               <button
                 onClick={() => onRepair(organ.id)}
@@ -109,11 +112,31 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
               >
                 <Wrench className="w-4 h-4" />
                 <span>
-                  REPAIR FOR {organ.repairCost.nutrients} NUTRIENTS + {organ.repairCost.oxygen} OXYGEN
+                  REPAIR FOR {organ.repairCost.nutrients} NUTRIENTS
                 </span>
               </button>
             </div>
           )}
+
+          {/* Waste-stall warning (reversible — flush, don't repair) */}
+          {isNecrotic && !isDestroyed && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+              <div className="flex items-center space-x-2 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                <span>PRODUCTION THROTTLED — BLOOD WASTE TOO HIGH</span>
+              </div>
+              <p className="text-xs text-amber-700 leading-relaxed font-game">
+                Nothing is damaged. Waste is building up in the blood faster than the kidneys can
+                clear it (or the bladder is full), so output is slowed (never below 10%). Flush, and
+                keep the kidneys level with your food organs; this organ recovers on its own.
+              </p>
+            </div>
+          )}
+
+          {/* What it does for the body right now */}
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-game">
+            {roleSummary}
+          </div>
 
           {/* Vitals & Capacity Indicators */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -139,10 +162,8 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="text-[10px] text-slate-500 uppercase font-game">Waste Output</div>
-              <div className="text-sm font-bold font-mono text-purple-600">
-                +{def.metabolicWastePerSec.toFixed(1)}/s
-              </div>
+              <div className="text-[10px] text-slate-500 uppercase font-game">Oxygen</div>
+              <div className="text-sm font-bold font-mono text-cyan-700">{oxygenLine}</div>
             </div>
           </div>
 
@@ -168,46 +189,68 @@ export const OrganInspectorModal: React.FC<OrganInspectorModalProps> = ({
             </div>
 
             {isUpgrading ? (
-              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 space-y-2">
-                <div className="flex items-center justify-between text-xs font-game text-purple-900">
-                  <span>Growth in progress...</span>
-                </div>
-                <button
-                  onClick={() => onInstantUpgrade(organ.id)}
-                  disabled={currencies.hormones < 1}
-                  className="w-full py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center justify-center space-x-2 transition cursor-pointer shadow-xs"
-                >
-                  <FastForward className="w-4 h-4" />
-                  <span>INSTANT FINISH (1 HORMONE)</span>
-                </button>
-              </div>
+              (() => {
+                const remainingSec = organ.upgradeEndTime
+                  ? Math.max(0, Math.ceil((organ.upgradeEndTime - Date.now()) / 1000))
+                  : 0;
+                const finishHormones = hormoneCostToFinish(remainingSec);
+                const canAffordFinish = currencies.hormones >= finishHormones;
+                return (
+                  <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-game text-purple-900">
+                      <span>Growth in progress...</span>
+                      <span className="font-mono">{remainingSec}s left</span>
+                    </div>
+                    <button
+                      onClick={() => onInstantUpgrade(organ.id)}
+                      disabled={!canAffordFinish}
+                      className={`w-full py-2 rounded-lg text-white font-bold text-xs flex items-center justify-center space-x-2 transition shadow-xs ${
+                        canAffordFinish
+                          ? 'bg-purple-600 hover:bg-purple-500 cursor-pointer'
+                          : 'bg-slate-300 cursor-not-allowed'
+                      }`}
+                    >
+                      <FastForward className="w-4 h-4" />
+                      <span>
+                        INSTANT FINISH ({finishHormones} HORMONE{finishHormones > 1 ? 'S' : ''})
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()
             ) : isMaxLevel ? (
               <div className="text-center py-2 text-xs text-emerald-600 font-game font-bold">
                 Organ is at maximum development level.
               </div>
-            ) : isBrainCapped ? (
-              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-purple-800 text-xs font-game text-center">
-                Upgrade Brain (Command HQ) to Level {organ.level} to unlock this upgrade!
-              </div>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs font-game text-slate-600">
-                  <span>Upgrade Cost:</span>
+                  <span>Upgrade cost:</span>
                   <div className="flex items-center space-x-3">
-                    <span className={currencies.nutrients >= nextCostNutrients ? 'text-emerald-700 font-bold' : 'text-rose-600'}>
-                      {nextCostNutrients} Nutrients
+                    <span className={currencies.nutrients >= (upgrade?.cost ?? 0) ? 'text-emerald-700 font-bold' : 'text-rose-600'}>
+                      {(upgrade?.cost ?? 0).toLocaleString()} Nutrients
                     </span>
-                    <span className={currencies.oxygen >= nextCostOxygen ? 'text-sky-700 font-bold' : 'text-rose-600'}>
-                      {nextCostOxygen} Oxygen
-                    </span>
+                    {upgrade && upgrade.oxygenNeeded > 0 && (
+                      <span className={upgrade.oxygenNeeded <= upgrade.oxygenHeadroom ? 'text-sky-700 font-bold' : 'text-rose-600 font-bold'}>
+                        +{upgrade.oxygenNeeded.toLocaleString()} O₂ use
+                      </span>
+                    )}
+                    {upgrade && upgrade.oxygenAdded > 0 && (
+                      <span className="text-cyan-700 font-bold">+{upgrade.oxygenAdded.toLocaleString()} O₂ supply</span>
+                    )}
                   </div>
                 </div>
+                {upgrade?.reason && (
+                  <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-game text-center">
+                    {upgrade.reason}
+                  </div>
+                )}
 
                 <button
                   onClick={() => onUpgrade(organ.id)}
-                  disabled={!canAffordUpgrade}
+                  disabled={!canUpgrade}
                   className={`w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition ${
-                    canAffordUpgrade
+                    canUpgrade
                       ? 'bg-blue-600 hover:bg-blue-500 text-white cursor-pointer shadow-xs'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300'
                   }`}

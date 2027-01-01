@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { OrganNode, VesselType, Currencies } from '../types';
 import { ORGAN_DEFINITIONS } from '../data/organData';
+import { hormoneCostToFinish, UpgradeCheck, WallInfo } from '../services/simulationEngine';
 import {
   Info,
   ChevronUp,
-  Sparkles,
+  Gem,
   Wrench,
   Activity,
   Droplets,
@@ -17,6 +18,11 @@ interface OrganContextDockProps {
   organ: OrganNode;
   brainLevel: number;
   currencies: Currencies;
+  /** Cost, oxygen need and block reason for the next level (engine-computed). */
+  upgrade: UpgradeCheck | null;
+  /** Wall organs only: their sections. */
+  wall?: WallInfo | null;
+  onUpgradeWallAll?: (id: string, count: number) => void;
   onClose: () => void;
   onOpenInspector: () => void;
   onUpgrade: (id: string) => void;
@@ -30,6 +36,9 @@ export const OrganContextDock: React.FC<OrganContextDockProps> = ({
   organ,
   brainLevel,
   currencies,
+  upgrade,
+  wall,
+  onUpgradeWallAll,
   onClose,
   onOpenInspector,
   onUpgrade,
@@ -42,25 +51,30 @@ export const OrganContextDock: React.FC<OrganContextDockProps> = ({
   const def = ORGAN_DEFINITIONS[organ.type];
 
   const isUpgrading = organ.status === 'UNDER_UPGRADE';
-  const isDestroyed = organ.status === 'DAMAGED_DESTROYED' || organ.status === 'TOXIC_NECROSIS';
+  // TOXIC_NECROSIS is now a reversible "stalled by waste" state (no HP loss),
+  // not destruction — the fix is to flush waste, not to repair.
+  const isDestroyed = organ.status === 'DAMAGED_DESTROYED';
   const isDamaged = organ.hp < organ.maxHp;
 
-  // Upgrade calculations
+  // Upgrade: one currency plus oxygen room, both checked by the engine.
   const nextLevel = organ.level + 1;
-  const upgradeMultiplier = Math.pow(1.6, organ.level);
-  const costNutrients = Math.round(def.baseCost.nutrients * upgradeMultiplier);
-  const costOxygen = Math.round(def.baseCost.oxygen * upgradeMultiplier);
-  const reqBrainLvl = Math.ceil(nextLevel / 2);
-  const canAffordUpgrade =
-    currencies.nutrients >= costNutrients && currencies.oxygen >= costOxygen;
-  const meetsBrainReq = organ.type === 'BRAIN_CNS' || brainLevel >= reqBrainLvl;
+  const canUpgrade = !!upgrade && upgrade.blocked === null;
+  const costLabel = upgrade
+    ? `${upgrade.cost.toLocaleString()} N${upgrade.oxygenNeeded > 0 ? ` · ${upgrade.oxygenNeeded} O₂` : ''}${
+        upgrade.oxygenAdded > 0 ? ` · +${upgrade.oxygenAdded} O₂` : ''
+      }`
+    : '';
   const isMaxLevel = organ.level >= organ.maxLevel;
+  void brainLevel;
 
   // Countdown seconds left if upgrading
   const secondsRemaining =
     isUpgrading && organ.upgradeEndTime
       ? Math.max(0, Math.ceil((organ.upgradeEndTime - Date.now()) / 1000))
       : 0;
+  // Instant-finish price scales with the remaining time (CoC gem model).
+  const finishHormones = hormoneCostToFinish(secondsRemaining);
+  const canAffordFinish = currencies.hormones >= finishHormones;
 
   return (
     <div className="absolute bottom-16 sm:bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pointer-events-auto select-none animate-in fade-in slide-in-from-bottom-3 duration-200">
@@ -144,11 +158,14 @@ export const OrganContextDock: React.FC<OrganContextDockProps> = ({
           {isUpgrading ? (
             <button
               onClick={() => onInstantUpgrade(organ.id)}
-              className="flex flex-col items-center justify-center px-3 py-1.5 game-btn-purple rounded-xl cursor-pointer"
-              title="Finish Mitosis Instantly (1 Hormone)"
+              disabled={!canAffordFinish}
+              className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl ${
+                canAffordFinish ? 'game-btn-purple cursor-pointer' : 'game-btn-slate opacity-50 cursor-not-allowed'
+              }`}
+              title={`Finish Mitosis Instantly (${finishHormones} Hormone${finishHormones > 1 ? 's' : ''}, ${secondsRemaining}s left)`}
             >
-              <Sparkles className="w-4 h-4 text-yellow-200" />
-              <span className="text-[10px] font-game leading-tight">FINISH ({secondsRemaining}s)</span>
+              <Gem className="w-4 h-4 text-yellow-200" />
+              <span className="text-[10px] font-game leading-tight">FINISH · {finishHormones}◆</span>
             </button>
           ) : isMaxLevel ? (
             <div className="flex flex-col items-center justify-center px-3 py-1.5 game-btn-slate opacity-75 rounded-xl">
@@ -158,25 +175,41 @@ export const OrganContextDock: React.FC<OrganContextDockProps> = ({
           ) : (
             <button
               onClick={() => {
-                if (canAffordUpgrade && meetsBrainReq) {
-                  onUpgrade(organ.id);
-                }
+                if (canUpgrade) onUpgrade(organ.id);
               }}
-              disabled={!canAffordUpgrade || !meetsBrainReq}
+              disabled={!canUpgrade}
               className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl cursor-pointer transition ${
-                canAffordUpgrade && meetsBrainReq
-                  ? 'game-btn-primary'
-                  : 'game-btn-slate opacity-50 cursor-not-allowed'
+                canUpgrade ? 'game-btn-primary' : 'game-btn-slate opacity-50 cursor-not-allowed'
               }`}
-              title={
-                !meetsBrainReq
-                  ? `Requires Brain HQ Level ${reqBrainLvl}`
-                  : `Upgrade to Lvl ${nextLevel} (${costNutrients} N, ${costOxygen} O2)`
-              }
+              title={upgrade?.reason ?? `Upgrade to level ${nextLevel} (${costLabel})`}
             >
               <ChevronUp className="w-4 h-4" />
-              <span className="text-[10px] font-game leading-none">EVOLVE</span>
-              <span className="text-[9px] font-mono opacity-90 mt-0.5">{costNutrients}N • {costOxygen}O</span>
+              <span className="text-[10px] font-game leading-none">{wall ? 'STRENGTHEN 1' : 'EVOLVE'}</span>
+              <span className="text-[9px] font-mono opacity-90 mt-0.5">{costLabel}</span>
+              {wall && (
+                <span className="text-[8px] font-game opacity-80 mt-0.5 leading-tight text-center">
+                  {wall.atLowest} of {wall.total} sections at L{wall.lowestLevel}
+                </span>
+              )}
+              {upgrade?.reason && upgrade.blocked !== 'MAX' && (
+                <span className="text-[8px] font-game text-rose-600 mt-0.5 max-w-[120px] leading-tight text-center">
+                  {upgrade.reason}
+                </span>
+              )}
+            </button>
+          )}
+
+          {wall && wall.affordable > 1 && onUpgradeWallAll && (
+            <button
+              onClick={() => onUpgradeWallAll(organ.id, wall.affordable)}
+              className="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl cursor-pointer game-btn-primary"
+              title={`Raise ${wall.affordable} sections from level ${wall.lowestLevel} to ${wall.lowestLevel + 1}`}
+            >
+              <ChevronUp className="w-4 h-4" />
+              <span className="text-[10px] font-game leading-none">STRENGTHEN {wall.affordable}</span>
+              <span className="text-[9px] font-mono opacity-90 mt-0.5">
+                {((upgrade?.cost ?? 0) * wall.affordable).toLocaleString()} N
+              </span>
             </button>
           )}
 

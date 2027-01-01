@@ -1,11 +1,12 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { OrganNode, VesselConnection, VesselType, OrganType } from '../types';
+import { OrganNode, VesselConnection, VesselType, OrganType, Obstacle } from '../types';
 import { ORGAN_DEFINITIONS } from '../data/organData';
 import { AnatomicalOrganView } from './AnatomicalOrganView';
 import {
   Heart,
   Droplets,
-  Sparkles,
+  Hand,
+  Plus,
   Wrench,
   ZoomIn,
   ZoomOut,
@@ -24,6 +25,11 @@ interface FloatingPopupText {
 
 interface OrganismCanvasProps {
   organs: OrganNode[];
+  obstacles: Obstacle[];
+  onClearObstacle: (id: string) => void;
+  canAffordClear: (cost: number) => boolean;
+  selectedVesselId: string | null;
+  onSelectVessel: (id: string | null) => void;
   vessels: VesselConnection[];
   selectedOrganId: string | null;
   onSelectOrgan: (id: string) => void;
@@ -63,6 +69,11 @@ export const OrganismCanvas: React.FC<OrganismCanvasProps> = ({
   onMoveOrgan,
   onAddVessel,
   onRemoveVessel,
+  obstacles,
+  onClearObstacle,
+  canAffordClear,
+  selectedVesselId,
+  onSelectVessel,
   onOpenBuildMenu,
   onRepairOrgan,
   onUpgradeOrgan,
@@ -489,6 +500,67 @@ export const OrganismCanvas: React.FC<OrganismCanvasProps> = ({
           transformOrigin: '0 0',
         }}
       >
+        {/* Deposits: tap to clear for hormones */}
+        {obstacles.map((ob) => {
+          const affordable = canAffordClear(ob.clearCost);
+          const isBox = ob.kind === 'GEM_BOX';
+          return (
+            <button
+              key={ob.id}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (affordable) onClearObstacle(ob.id);
+              }}
+              title={`${ob.name} — clear for ${ob.clearCost} nutrients`}
+              className={`absolute pointer-events-auto -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
+                affordable ? 'cursor-pointer' : 'cursor-not-allowed opacity-55'
+              }`}
+              style={{ left: ob.x, top: ob.y }}
+            >
+              <span
+                className={`block w-8 h-6 border-2 ${
+                  isBox
+                    ? 'bg-sky-300 border-sky-700 rotate-45 w-6 rounded-sm'
+                    : 'bg-stone-400 border-stone-600 rounded-[45%]'
+                }`}
+              />
+              <span className={`mt-1 text-[10px] font-mono font-bold ${isBox ? 'text-sky-700' : 'text-stone-600'}`}>
+                {isBox ? '25 ◆' : `${ob.clearCost}N`}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Vessel handles: tap a vessel's midpoint to select it */}
+        {vessels.map((v) => {
+          const a = organs.find((o) => o.id === v.fromNodeId);
+          const b = organs.find((o) => o.id === v.toNodeId);
+          if (!a || !b) return null;
+          const selected = selectedVesselId === v.id;
+          return (
+            <button
+              key={`h_${v.id}`}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectVessel(v.id);
+              }}
+              title="Select this vessel"
+              className={`absolute pointer-events-auto -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 text-[9px] font-mono font-bold flex items-center justify-center cursor-pointer ${
+                selected ? 'bg-white border-slate-900 text-slate-900 scale-125' : 'bg-white/90 border-slate-400 text-slate-600'
+              }`}
+              style={{
+                // Sits on the drawn curve's midpoint (organs are 96px, anchored top-left).
+                left: (a.x + b.x) / 2 + 48 + (a.y - b.y) * 0.06,
+                top: (a.y + b.y) / 2 + 48 + (b.x - a.x) * 0.06,
+              }}
+            >
+              {v.level || 1}
+            </button>
+          );
+        })}
+
         {organs.map((organ) => {
           const isSelected = selectedOrganId === organ.id;
           const def = ORGAN_DEFINITIONS[organ.type];
@@ -544,7 +616,7 @@ export const OrganismCanvas: React.FC<OrganismCanvasProps> = ({
                   className="absolute -top-7 z-30 cursor-pointer flex items-center bg-amber-400 hover:bg-amber-300 border border-amber-500/30 rounded-lg px-2 py-0.5 shadow-md transition-all text-amber-950 font-game text-[10px]"
                   title="Click to Harvest"
                 >
-                  <Sparkles className="w-3 h-3 mr-1 text-amber-950" />
+                  <Hand className="w-3 h-3 mr-1 text-amber-950" />
                   <span>
                     {nut > 0 ? `+${nut}` : ox > 0 ? `+${ox}` : wat > 0 ? `+${wat}` : `+${hor} 💎`}
                   </span>
@@ -586,8 +658,7 @@ export const OrganismCanvas: React.FC<OrganismCanvasProps> = ({
               <div
                 onClick={() => {
                   onTapOrgan(organ.id);
-                  if (organ.type === 'BRAIN_CNS') spawnFloatingText('+3 🧠', '#7c3aed', organ.x + 35, organ.y + 20);
-                  else if (organ.type === 'STOMACH_DIGEST') spawnFloatingText('+4 🍏', '#059669', organ.x + 35, organ.y + 20);
+                  if (organ.type === 'STOMACH_DIGEST') spawnFloatingText('+4 🍏', '#059669', organ.x + 35, organ.y + 20);
                   else if (organ.type === 'LUNGS_RESP') spawnFloatingText('+4 💨', '#0284c7', organ.x + 35, organ.y + 20);
                   else if (organ.type === 'HEART_CARDIO') spawnFloatingText('❤️ PUMP', '#e11d48', organ.x + 35, organ.y + 20);
                 }}
@@ -621,7 +692,7 @@ export const OrganismCanvas: React.FC<OrganismCanvasProps> = ({
                 {/* Mitosis Upgrade Timer */}
                 {isUpgrading && (
                   <div className="absolute -bottom-2 z-20 bg-purple-600 border border-purple-400 text-white font-mono text-[9px] px-2 py-0.2 rounded-full shadow flex items-center space-x-1 animate-pulse">
-                    <Sparkles className="w-2.5 h-2.5 text-yellow-300" />
+                    <Plus className="w-2.5 h-2.5 text-yellow-300" />
                     <span>{secondsRemaining}s</span>
                   </div>
                 )}
