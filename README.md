@@ -48,7 +48,6 @@ then start upgrading.
 | Action | How |
 |---|---|
 | Select an organ | Click / tap it |
-| Tap for resources | Tap a selected organ (rate-limited) |
 | Move an organ | Drag it |
 | Pan the base | Drag the background |
 | Zoom | Mouse wheel / pinch |
@@ -76,6 +75,7 @@ on the same browser.
 | `bun run build` | Production build to `dist/` (static, deploy anywhere) |
 | `bun run preview` | Serve the production build locally |
 | `bun run lint` | Type-check with `tsc --noEmit` |
+| `bun run test` | Economy invariant tests (`tests/invariants.ts`) |
 
 (Swap `bun` for `npm` throughout if you prefer.)
 
@@ -87,9 +87,11 @@ on the same browser.
 src/
   App.tsx                     game shell, state wiring, renderer toggle
   types.ts                    core game types
-  data/organData.ts           organ definitions, balance curves, catalogs
+  data/cocTables.ts           Clash of Clans values, verbatim from the wiki
+  data/bodyEconomy.ts         how CoC tables map onto organs; our calibration
+  data/organData.ts           organ definitions, roles, real counts, unlocks
   services/
-    simulationEngine.ts       the 1-second tick: economy, vitals, upgrades
+    simulationEngine.ts       tick, offline progress, oxygen, waste, walls, saves
     soundEffects.ts           procedural WebAudio
   components/
     pixi/
@@ -97,7 +99,10 @@ src/
       organShapes.ts           procedural PLACEHOLDER organ art
     OrganismCanvas.tsx         legacy DOM/SVG renderer
     …                          HUD, modals, context dock
+tests/invariants.ts           economy invariants (npm test)
 ```
+
+AI agents: start with `AGENTS.md`.
 
 ---
 

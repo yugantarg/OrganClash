@@ -6,6 +6,18 @@ and the commit (if pushed).
 
 ---
 
+## 2027-01-01 — Handover file for other AI tools
+
+- Added `AGENTS.md` (read automatically by Codex and most coding agents): the
+  owner's standing rules, the economy model, file map, commands, open items.
+- README: added `npm test`, the new data files and tests to the layout; removed
+  the stale "tap for resources" row (tapping only collects).
+- Verified on a fresh container: `npm ci`, tsc, 333/333 tests, build all clean.
+
+**Commit:** (this turn)
+
+---
+
 ## 2026-11-13 — Review of the body redesign; walls on CoC's wall table
 
 **Review (independent of the build's own tests):**
