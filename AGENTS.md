@@ -11,7 +11,7 @@ proven timer economics and retention. React 19 + Vite 6 + Tailwind 4 +
 TypeScript, PixiJS v8 renderer (default) plus a legacy DOM renderer. Purely
 client-side; saves go to `localStorage`.
 
-Active branch: `claude/game-review-k79xr1` (`main` is only the original scaffold).
+Default branch: `main` (development history is on `claude/game-review-k79xr1`, merged in pull request #1).
 
 ## Commands
 

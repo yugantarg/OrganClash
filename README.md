@@ -17,10 +17,9 @@ purely client-side app, so there is no server to start and **no `.env` or API ke
 required** to run it.
 
 ```bash
-# 1. Clone and switch to the active development branch
+# 1. Clone
 git clone https://github.com/yugantarg/OrganClash
 cd OrganClash
-git checkout claude/game-review-k79xr1
 
 # 2. Install dependencies (pick one)
 bun install       # fast
@@ -108,7 +107,7 @@ AI agents: start with `AGENTS.md`.
 
 ## Status
 
-Active development happens on **`claude/game-review-k79xr1`**. Current focus is
+Development happens on **`main`**. Current focus is
 turning the prototype into a shippable free-to-play builder: a real upgrade
 economy, the WebGL renderer, and (next) generated organ art. The organ shapes you
 see now are procedural placeholders standing in for that art set.
